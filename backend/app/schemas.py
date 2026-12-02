@@ -29,3 +29,6 @@ class EntryPayload(BaseModel):
 class ActionPayload(BaseModel):
     action: str
     remark: str | None = None
+    # 断报接力等富动作需要操作人与核实字段；通用模块忽略这两个字段。
+    operator: str | None = None
+    values: dict[str, Any] = Field(default_factory=dict)

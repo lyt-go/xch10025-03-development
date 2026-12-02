@@ -69,6 +69,37 @@ npm run dev
 | 数据分析 | `data_analysis` | 分析记录 | 分析主题、数据来源、分析方法 |
 | 年度总结 | `annual_summary` | 总结报告 | 报告年份、覆盖物种、主要发现 |
 
+### 断报接力台（`/gap-relay`）
+
+追踪设备两班接续处理断报的专用工作台，后端领域服务 `app/services/gap_relay.py`、
+路由 `app/routers/gap_relay.py`，数据存于 `gap_relay` 模块文档（聚合根：断报单 +
+接班任务 + 现场复核单 + 定位处理回执 + 退回记录 + 实地复核 + 结清依据 + 事件时间线），
+并与 `location_record`、`tracking_device` 在同一事务内联动。
+
+种子场景：`GPS-CLA-001`（藏羚羊#A034）2026-04-01 13:00–17:00 中段断报
+（单号 `DB-JL-20260401-01`）已由甲班张凤龙移交乙班索南，乙班已到现场但尚未取点；
+甲班迟到定位 `location_record#9`（15:20，落在区间内）已收到待确认；
+另有来源说不清的独立实测 `location_record#10` 可在结清前退回。
+
+核心规则与接口（动作接口同时兼容通用约定 `POST /api/gap_relay/{id}/actions`、
+`POST /api/location_record/{id}/actions`，动作为中文）：
+
+| 动作 | 专用接口 | 规则 |
+| --- | --- | --- |
+| 看板 / 详情 | `GET /api/gap-relay/board`、`GET /api/gap-relay/gaps/{id}` | 详情含上一班核查视图 `handover_review` |
+| 领取现场复核单 | `POST /api/gap-relay/gaps/{id}/claim` | 接班员核对待补时段后领取 |
+| 迟到定位送交复核 | `POST /api/gap-relay/location/{locId}/hand-review` | 位置记录页「送交复核」同一动作 |
+| 复核确认出处 | `POST /api/gap-relay/location/{locId}/confirm` | 核实采集时段（服务端按区间核算）、实际班次、送入权限；通过才生成 `HZ-` 回执并回写追踪设备 `定位处理回执` |
+| 退回来源不清实测 | `POST /api/gap-relay/location/{locId}/return-measurement` | 仅结清前可退；原位置记录与 `TH-` 退回记录都保留，不进结清依据 |
+| 提交独立实地复核 | `POST /api/gap-relay/gaps/{id}/submit-field-review` | 凭现场复核单一次提交，新增 `现场实地复核` 位置记录 |
+| 核实实地实测 | `POST /api/gap-relay/gaps/{id}/verify-field-review` | 复核员确认乙班实测出处 |
+| 结清 | `POST /api/gap-relay/gaps/{id}/settle` | 至少一份已确认依据；补传与实测都核实也只 `closed_gap_count=1` |
+| 结束接班任务 | `POST /api/gap-relay/gaps/{id}/end-task` | 如实记录 `field_review_performed`；实测未做时完成标记为否 |
+| 回执引用 | `GET /api/gap-relay/receipts/{no}`、`GET /api/gap-relay/devices/{code}/receipts` | 供追踪设备侧引用 |
+
+前端入口：侧边栏「断报接力台」、追踪设备页顶部接力横幅、位置记录页新增「断报接力」
+列与行内动作；详情页路由 `/gap-relay/:gapId` 即上一班可复查的断报详情页。
+
 ## 约定
 
 - 全部模块共享`frontend/src/views/WorkbenchView.vue|tsx`和一套资源路由。

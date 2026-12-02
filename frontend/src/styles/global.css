@@ -251,3 +251,26 @@ h2 {
     max-height: 90dvh;
   }
 }
+
+/* 断报接力台导航入口：与普通模块区分，强调两班接续 */
+.nav-item.nav-relay {
+  margin: 2px 0 8px;
+  background: #dce9cc;
+  color: #163e32;
+  font-weight: 700;
+  border: 1px solid #b9d0a8;
+}
+.nav-item.nav-relay:hover {
+  background: #cfe0bd;
+  color: #10291f;
+}
+.nav-item.nav-relay.router-link-exact-active,
+.nav-item.nav-relay.router-link-active {
+  background: #175849;
+  color: #fff;
+  border-color: #175849;
+}
+.nav-item.router-link-active:not(.nav-relay) {
+  background: #254d40;
+  color: white;
+}

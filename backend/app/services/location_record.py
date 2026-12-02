@@ -1,5 +1,9 @@
 """位置记录领域服务：设备→位置数据，是L1链中间节点，清洗后供迁徙路线绘制和数据分析使用。
 跨模块约束：设备编号→tracking_device(设备编号，已部署/信号正常)。
+
+断报接力台扩展：位置记录上的迟到定位可「送交复核」、复核员可「确认出处」生成回执，
+来源说不清的独立实测可在结清前「退回实测」；这些动作委派给 gap_relay 领域服务，
+并在同一事务内联动断报单，不走通用状态流转。
 """
 from __future__ import annotations
 
@@ -21,6 +25,59 @@ class LocationRecordService(BaseModuleService):
     CROSS_VALIDATE = {
         "设备编号": ("tracking_device", "设备编号", ["已部署", "信号正常"]),
     }
+
+    # 断报接力动作（action 名与前端按钮文案、通用动作约定保持一致）
+    RELAY_ACTIONS = {
+        "送交复核": "hand",
+        "送交复核员": "hand",
+        "确认出处": "confirm",
+        "确认出处并生成回执": "confirm",
+        "退回实测": "return",
+        "退回来源不清实测": "return",
+    }
+
+    def run_action(self, entry_id: int, action: str, payload: Any | None = None):
+        relay_kind = self.RELAY_ACTIONS.get(action)
+        if relay_kind is None:
+            return super().run_action(entry_id, action, payload)
+        return self._run_relay_action(entry_id, relay_kind, payload)
+
+    @staticmethod
+    def _payload_values(payload: Any) -> dict[str, Any]:
+        values = dict(getattr(payload, "values", None) or {})
+        operator = getattr(payload, "operator", None)
+        if operator:
+            values.setdefault("operator", operator)
+        remark = getattr(payload, "remark", None)
+        if remark:
+            values.setdefault("reason", remark)
+        return values
+
+    def _run_relay_action(
+        self, entry_id: int, kind: str, payload: Any | None
+    ) -> tuple[dict[str, Any] | None, str]:
+        # 延迟导入避免服务注册表循环依赖
+        from app.services.gap_relay import GapRelayError, gap_relay_service
+
+        values = self._payload_values(payload)
+        operator = values.get("operator") or getattr(payload, "operator", None)
+        try:
+            if kind == "hand":
+                report, message = gap_relay_service.hand_location_to_review(entry_id, operator)
+            elif kind == "confirm":
+                body = dict(values)
+                if operator and not body.get("reviewer"):
+                    body["reviewer"] = operator
+                report, message = gap_relay_service.confirm_location_review(entry_id, body)
+            else:
+                report, message = gap_relay_service.return_measurement(entry_id, values)
+        except GapRelayError as exc:
+            return None, str(exc)
+        entry = next(
+            (loc for loc in report.get("linked_locations", []) if int(loc.get("id", 0)) == int(entry_id)),
+            None,
+        )
+        return entry, message
 
     def _run_action(self, entry_id: int, action: str):
         entry = self.get_entry(entry_id)

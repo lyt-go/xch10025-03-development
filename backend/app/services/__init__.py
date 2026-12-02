@@ -20,6 +20,7 @@ from app.services.public_education import PublicEducationService
 from app.services.cooperation_project import CooperationProjectService
 from app.services.data_analysis import DataAnalysisService
 from app.services.annual_summary import AnnualSummaryService
+from app.services.gap_relay import GapRelayModuleService
 
 SERVICES: dict[str, BaseModuleService] = {
     "species_register": SpeciesRegisterService(),
@@ -40,6 +41,7 @@ SERVICES: dict[str, BaseModuleService] = {
     "cooperation_project": CooperationProjectService(),
     "data_analysis": DataAnalysisService(),
     "annual_summary": AnnualSummaryService(),
+    "gap_relay": GapRelayModuleService(),
 }
 
 

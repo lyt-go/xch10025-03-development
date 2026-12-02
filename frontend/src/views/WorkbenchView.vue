@@ -19,6 +19,21 @@
       </div>
     </header>
 
+    <!-- 追踪设备 → 断报接力台入口（两班接续处理断报） -->
+    <RouterLink
+      v-if="meta.key === 'tracking_device'"
+      to="/gap-relay"
+      class="relay-entry-banner"
+      data-testid="tracking-relay-entry"
+    >
+      <span class="relay-entry-mark">断报接力</span>
+      <span class="relay-entry-text">
+        <strong>断报接力台</strong>
+        <span>两班接续处理设备断报：接班员核对位置记录里的待补时段、领取现场复核单；迟到定位经复核确认出处后生成定位处理回执，补传与实测合并结清同一个缺口。当前场景：GPS-CLA-001 中段断报已交乙班。</span>
+      </span>
+      <span class="relay-entry-go">进入接力台 →</span>
+    </RouterLink>
+
     <!-- 数据链路导航 -->
     <div v-if="crossRefs.length" class="link-nav">
       <span class="link-nav-label">数据链路：</span>
@@ -62,6 +77,7 @@
         <tr>
           <th v-for="column in meta.fields" :key="column">{{ column }}</th>
           <th>当前状态</th>
+          <th v-if="meta.key === 'location_record'">断报接力</th>
           <th>跨模块引用</th>
           <th>可执行动作</th>
         </tr>
@@ -74,6 +90,15 @@
             <span class="status-badge" :class="`status-${String(row.status).replace(/\s/g,'-')}`">
               {{ row.status }}
             </span>
+          </td>
+          <td v-if="meta.key === 'location_record'" class="relay-cell">
+            <template v-if="row.relay_kind || row.relay_gap_code">
+              <span class="relay-state" :class="relayStateClass(row)">{{ relayStateText(row) }}</span>
+              <RouterLink v-if="row.relay_gap_id" class="link relay-cell-link"
+                          :data-testid="`relay-link-${row.id}`"
+                          :to="`/gap-relay/${row.relay_gap_id}`">断报详情</RouterLink>
+            </template>
+            <span v-else class="no-ref">—</span>
           </td>
           <td class="cross-refs">
             <span v-if="getRowRefs(row).length" class="ref-count" @click="toggleRowRefs(row)">
@@ -94,10 +119,16 @@
             >
               {{ action }}
             </button>
+            <RelayLocationActions
+              v-if="meta.key === 'location_record'"
+              :row="row"
+              :operator="currentRole"
+              @changed="reload"
+            />
           </td>
         </tr>
         <tr v-if="!rows.length">
-          <td :colspan="meta.fields.length + 3" class="empty-state">
+          <td :colspan="meta.fields.length + (meta.key === 'location_record' ? 4 : 3)" class="empty-state">
             暂无{{ meta.name }}数据，可先登记{{ meta.entity }}
           </td>
         </tr>
@@ -153,6 +184,8 @@
 
 <script setup lang="ts">
 import { availableRoles, useWorkbench } from '@/composables/useWorkbench'
+import RelayLocationActions from '@/components/RelayLocationActions.vue'
+import type { EntryRow } from '@/data/types'
 
 const props = defineProps<{ moduleKey: string }>()
 const {
@@ -160,8 +193,25 @@ const {
   createValues, createWarnings, expandedRow, currentRole, canCreate, crossRefs,
   stats, statusSummary, getRowRefs, toggleRowRefs, getAvailableActions,
   isWarnAction, isActionDisabled, onFieldChange, resetFilters, exportRows,
-  openCreate, submitCreate, runAction,
+  openCreate, submitCreate, runAction, reload,
 } = useWorkbench(() => props.moduleKey)
+
+// 位置记录断报接力状态（断报接力台场景专用列）
+function relayStateText(row: EntryRow): string {
+  if (row.relay_return_state === '已退回') return `已退回 ${String(row.relay_return_no ?? '')}`
+  if (row.relay_review_state === '已回执') return `已回执 ${String(row.processing_receipt_no ?? '')}`
+  if (row.relay_review_state === '待复核') return '待复核确认出处'
+  if (row.relay_kind === 'field_review') return '乙班实地复核'
+  if (row.relay_source_state === '出处存疑') return '来源说不清'
+  if (row.relay_kind === 'late_location') return '迟到定位·待送交'
+  return String(row.relay_source_state || '接力关联')
+}
+function relayStateClass(row: EntryRow): string {
+  if (row.relay_return_state === '已退回' || row.relay_source_state === '出处存疑') return 'relay-state-warn'
+  if (row.relay_review_state === '已回执' || row.relay_kind === 'field_review') return 'relay-state-ok'
+  if (row.relay_review_state === '待复核') return 'relay-state-blue'
+  return 'relay-state-muted'
+}
 </script>
 
 <style scoped>
@@ -225,6 +275,48 @@ const {
   border-bottom: 1px dashed #1f6feb;
 }
 .no-ref { color: #94a3b8; }
+.relay-cell { min-width: 9em; }
+.relay-state {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 500;
+  margin-bottom: 4px;
+}
+.relay-state-ok { background: #dcfce7; color: #166534; }
+.relay-state-blue { background: #dbeafe; color: #1e40af; }
+.relay-state-warn { background: #fee2e2; color: #991b1b; }
+.relay-state-muted { background: #f1f5f9; color: #475569; }
+.relay-cell-link { display: block; font-size: 12px; }
+.relay-entry-banner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 4px 0 14px;
+  padding: 14px 18px;
+  background: linear-gradient(90deg, #e6ede7, #f0f8f2);
+  border: 1px solid #b9d0a8;
+  border-left: 5px solid #175849;
+  border-radius: 10px;
+  text-decoration: none;
+  color: #163e32;
+  transition: box-shadow 0.15s, transform 0.15s;
+}
+.relay-entry-banner:hover { box-shadow: 0 6px 18px rgb(23 60 50 / 12%); transform: translateY(-1px); }
+.relay-entry-mark {
+  flex: none;
+  background: #175849;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 6px 10px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+.relay-entry-text { display: flex; flex-direction: column; gap: 3px; font-size: 13px; line-height: 1.6; }
+.relay-entry-text strong { font-size: 15px; }
+.relay-entry-go { flex: none; font-weight: 700; color: #175849; white-space: nowrap; }
 .ref-panel {
   margin: 12px 0;
   padding: 16px;
